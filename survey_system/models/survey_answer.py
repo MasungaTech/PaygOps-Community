@@ -154,13 +154,18 @@ class SurveyAnswer(db.Entity, ModelDefinitionMixin, CachedModelMixin):
         else:
             first_answer = form_answers[0]
             last_answer = form_answers[-1]
+        # Only assign when the value changes. Unconditional assigns dirty the
+        # row and run before_update → update_cached_data (full mobile JSON
+        # rebuild), which dominated POST /sync/lead surveyAnswers.push (~56s).
         for a in form_answers:
             if a.is_first_answer and a != first_answer:
                 a.is_first_answer = False
             if a.is_last_answer and a != last_answer:
                 a.is_last_answer = False
-        first_answer.is_first_answer = True
-        last_answer.is_last_answer = True
+        if not first_answer.is_first_answer:
+            first_answer.is_first_answer = True
+        if not last_answer.is_last_answer:
+            last_answer.is_last_answer = True
 
     @classmethod
     def get_model_definition(cls, op, slug_as_keys=None, **kwargs):

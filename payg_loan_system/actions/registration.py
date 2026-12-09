@@ -153,13 +153,28 @@ def register_lead(acting_user, this_lead, this_device, registration_request_code
                         client,
                         offer)
 
-    # We Auto-Activate if necessary
+    # Apply prepaid excess on the lead (repayment_pending) as contract repayments.
+    # This must run even when there is no device / the device cannot auto-activate;
+    # otherwise an overpayment collected at downpayment stays pending forever.
     activation_answer = None
-    if DeviceAPIService.device_can_auto_activate(this_device) and not offer.type == OfferType.lump_sum:
-        if contract.pending_reconciled_payments_filtered:
-            activation_answer = ReconciliationService.get_answer_for_contract(contract, force_time=contract.start_time)
+    if (
+        contract.pending_reconciled_payments_filtered
+        and offer.type != OfferType.lump_sum
+    ):
+        activation_answer = ReconciliationService.get_answer_for_contract(
+            contract, force_time=contract.start_time
+        )
+
+    # Auto-activate when the device can sync. If pending apply already produced a
+    # successful answer (including activation), keep it; otherwise sync activation.
+    if (
+        DeviceAPIService.device_can_auto_activate(this_device)
+        and offer.type != OfferType.lump_sum
+    ):
         if not (activation_answer and activation_answer[0]['success']):
             activation_answer = [sync_activation(contract, repayments=contract.repayments)]
+        answer += activation_answer
+    elif activation_answer:
         answer += activation_answer
 
     # We send welcome message to client

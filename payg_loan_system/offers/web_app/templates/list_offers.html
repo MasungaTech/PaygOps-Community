@@ -14,6 +14,7 @@
     {{ ui.button(modal='add-offer-prompt', uicon='auto_fix_high', tooltip='Add Offer with AI', permission='AddOffers', type='header-action') }}
     {% endif %} #}
     {{ ui.button(link="/admin/api_caller?action=AllOffersResource_post", uicon="cloud_upload", tooltip="Bulk Add Offers", permission="AddOffers", type='header-action') }}
+    {{ ui.button(link="/admin/api_caller?action=IndividualOfferResource_post", uicon="edit_document", tooltip="Bulk Edit Offers", permission="EditOffers", type='header-action') }}
 {% endblock %}
 
 {% block header %}

@@ -183,26 +183,32 @@ class AddonService(BaseService):
             cached_person=contract.client.person if contract else lead.person,
             cancelled_addon=cancelled_addon,
             device=device,
-            delivered=delivered or False,
+            # Always start undelivered so set_delivery_status can transition and set delivery_date.
+            delivered=False,
             planned_delivery_date=planned_delivery_date
         )
         cls.consistency_checks(addon)
         if lead:
             cls.update_lead_addons(lead)
+
+        requested_delivered = None
         if delivered is not None:
-            delivered = delivered in [True, 'true', 'yes', '1']
-            cls.set_delivery_status(addon, sale_made_by, delivered)
+            requested_delivered = delivered in [True, 'true', 'yes', '1']
+
+        will_auto_approve = bool((not offer_version.offer.need_approval and contract) or cancelled_addon)
+        # If we auto-approve next, let approve() own delivery so stock/delivery_date run once.
+        if requested_delivered is not None and not will_auto_approve:
+            cls.set_delivery_status(addon, sale_made_by, requested_delivered)
 
         if mobile_uuid:
             if ContractAddOn.get(mobile_uuid=mobile_uuid):
                 raise Error('Addon already exists')
             addon.mobile_uuid = mobile_uuid
-        if not offer_version.offer.need_approval and contract or cancelled_addon:
-            if delivered is None:
-                delivered = True
+        if will_auto_approve:
+            auto_deliver = True if requested_delivered is None else requested_delivered
             if not device and addon.offer_version.offer.linked_to_product and addon.offer_version.offer.is_serialized:
-                delivered = False
-            cls.approve(addon, sale_made_by, auto_deliver=delivered)
+                auto_deliver = False
+            cls.approve(addon, sale_made_by, auto_deliver=auto_deliver)
         elif lead:
             # only update lead status when offer editing is locked
             if lead.offer_editing_locked:

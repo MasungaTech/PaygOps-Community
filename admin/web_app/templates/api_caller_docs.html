@@ -7,7 +7,7 @@
 {% macro properties_description(properties, restricted, generators, required=[]) %}
 {% for prop, data in properties.items() %}
 {% if not data.get('deprecated') and (not restricted or prop in restricted) and prop not in generators %}
-<li>
+    <li>
     {% if data.get('type') == 'object' or (data.get('type') == 'array' and ('items' in data and data['items'].get('type') == 'object')) %}
     <s><b>{{prop}}</b></s>: Not available via Bulk Actions, if you need to use it please use API directly.
     {% else %}
@@ -25,6 +25,7 @@
 {% set restricted = docs['subaction']['properties'] if 'subaction' in docs else {} %}
 {% set extra_required = docs['subaction'].get('required', []) if 'subaction' in docs else [] %}
 {% set excluded = (docs['generators']|list) + ((docs['parameters'] or [])|map(attribute='name')|list) %}
+{% set variants = (docs['requestBody']['schema'].get('oneOf', []) + docs['requestBody']['schema'].get('anyOf', [])) if docs['requestBody'] else [] %}
 {% if 'subaction' in docs %}
 <h4>{{docs['subaction']['description']}}</h4>
 {% set permissions = docs['subaction'].get('permissions', docs['permissions']) %}
@@ -56,11 +57,11 @@ The CSV file can have some or all of the following columns (marked with * the on
 {% endif %}
 </ul>
 </p>
-{% if docs['requestBody'] and docs['requestBody']['schema'].get('oneOf') %}
+{% if variants %}
     <p>
     In addition, one of the following formats is allowed for the rest of the columns:
     </p>
-    {% for option in docs['requestBody']['schema']['oneOf'] %}
+    {% for option in variants %}
     <b>Option {{loop.index}}: {{option.get('title')}}</b>:<br />
     <ul>
     {{properties_description(option['properties'], restricted, excluded)}}

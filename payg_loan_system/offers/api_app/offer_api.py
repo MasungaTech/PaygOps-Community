@@ -41,6 +41,26 @@ class IndividualOfferResource(BaseAPIResourceIndividual):
     DELETE_PERMISSION = 'EditOffers'
     OBJECT_NAME = 'Offer'
 
+
+    EDIT_DESCRIPTION = (
+        'Edit an existing offer in place, without creating a new version. '
+        'This is the bulk action for changing existing offers; use Bulk Add Offers '
+        'only to create offers or new versions. '
+        'For bulk editing, include the required id column and only the fields to change '
+        '(for example, id and notes). Omitted columns are left unchanged. '
+        'An offer is considered used once it is linked to a lead, client contract, '
+        'offer change, or a child offer version. Before the offer is used, '
+        'pricing terms can be changed. Once used, downpayment, base price, '
+        'discounts, credits, time to ownership, payment frequency and payment day '
+        'cannot be changed in place; those values are ignored, so create a new version instead. '
+        'Minimum payment and maximum extension remain editable for loan/time-based offers '
+        'where supported. For usage-based offers, device type is also only editable before '
+        'the offer is used. Other fields such as name, code, notes, availability flags, '
+        'and eligibility restrictions can still be edited on used offers. '
+        'A default offer with code TDO cannot be edited.'
+    )
+    ALLOWED_API_CALLER = ['post']
+
     MODEL = Offer
     USE_PARENT_MODEL = False
     TAG = 'Offers'

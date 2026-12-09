@@ -102,7 +102,7 @@ class APIHelper(object):
 
     def post(self, partial_url, params=None, data=None, expected_schema=None, timeout=30, max_attempts=None):
         self.refresh_token_if_needed()
-        data_json = serialize_data_to_json(data)
+        data_json = None if data is None else serialize_data_to_json(data)
         request_result = self._request_with_retry(lambda: self.session.post(
             self.api_base_url + partial_url, params=params,
             data=data_json, headers=self.auth_headers_json,
@@ -216,6 +216,23 @@ class TestAPIHelper(APIHelper):
         else:
             if 'hooks/' in partial_url:
                 return FakeJsonResponse({"success": True}).s(expected_schema)
+            elif partial_url.endswith('/credit_updates/clear_pending'):
+                return FakeJsonResponse({'cleared': 0}).s(expected_schema)
+            elif partial_url == 'credit_updates/batch':
+                tokens = []
+                for index, update in enumerate(data.get('credit_updates') or []):
+                    credit_value = update.get('credit_value')
+                    if update.get('credit_update_type') == 'DISABLE_PAYG':
+                        credit_value = None
+                    tokens.append({
+                        'uuid': 'batch-token-%s' % index,
+                        'token': '%s11 222 333' % index,
+                        'credit_value': credit_value,
+                        'credit_unit': update.get('credit_unit'),
+                        'credit_update_type': update.get('credit_update_type'),
+                        'status': 'PENDING',
+                    })
+                return FakeJsonResponse(tokens).s(expected_schema)
             elif 'credit_updates/' in partial_url:
                 return FakeJsonResponse({
                     "uuid": partial_url.split("/", 1)[1],

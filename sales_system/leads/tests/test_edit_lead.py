@@ -216,6 +216,29 @@ class TestEditLead:
             assert reconciled_payments.select()[:][-1].linked_payment
             assert lead.already_paid == 101000
 
+    def test_pay_deposit_with_cash_rejects_zero_amount(self, api_client, admin_api_key):
+        lead_data = {'payment_reference': 'REFUND_DEPOSIT'}
+        response = self._post_edit_data(self.__class__.TEST_LEAD_ID, lead_data, api_client, admin_api_key)
+        assert response.status_code == 200
+        with db_session:
+            already_paid_before = Lead.get(id=self.__class__.TEST_LEAD_ID).already_paid
+
+        lead_data = {'payment_reference': 'CASH_COLLECTED', 'amount': 0}
+        response = self._post_edit_data(self.__class__.TEST_LEAD_ID, lead_data, api_client, admin_api_key)
+        # Legacy edit-lead returns 200 with unchanged deposit state; zero must not become full downpayment.
+        assert response.status_code == 200
+        with db_session:
+            lead = Lead.get(id=self.__class__.TEST_LEAD_ID)
+            assert not lead.deposit_paid
+            assert lead.already_paid == already_paid_before
+
+        # Restore paid state for later sequential tests in this class.
+        lead_data = {'payment_reference': 'CASH_COLLECTED', 'amount': 100000+1000}
+        response = self._post_edit_data(self.__class__.TEST_LEAD_ID, lead_data, api_client, admin_api_key)
+        assert response.status_code == 200
+        with db_session:
+            assert Lead.get(id=self.__class__.TEST_LEAD_ID).deposit_paid
+
     def test_edit_lead_change_offer_edited_lead(self, api_client, admin_api_key):
         lead_data = {
             'offer': 889 # This is from the Database seeder

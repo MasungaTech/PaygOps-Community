@@ -286,7 +286,7 @@ class ContractAddOn(db.Entity, ModelDefinitionMixin):
         return not self.delivered and not self.pending and not self.cancelled
 
     def delivery_date_with_default(self):
-        return self.delivery_date if self.delivery_date else self.contract.start_time if (self.contract and self.delivered) else None
+        return self.delivery_date
 
     def can_be_delivered(self):
         return self.offer_version.offer.can_be_delivered()

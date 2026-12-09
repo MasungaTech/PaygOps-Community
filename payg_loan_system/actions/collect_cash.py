@@ -20,6 +20,10 @@ def collect_cash(acting_user, amount, paying_client=None, lead=None, commission=
     if not acting_user.can_access('CollectCashActions', person=person):
         raise Error('INSUFFICIENT_PERMISSION', permission='CollectCashActions')
 
+    # Forbid zero cash collections; leave negatives alone for offtaking-related callers.
+    if amount == 0:
+        raise Error('INVALID_AMOUNT_TOO_LOW')
+
     if acting_user.cash_allowance is not None and acting_user.cash_allowance < amount:
         raise Error('CASH_COLLECTION_LIMIT_EXCEEDED', cash_allowance=acting_user.cash_allowance)
 

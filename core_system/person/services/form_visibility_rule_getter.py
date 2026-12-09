@@ -105,30 +105,36 @@ class FormVisibilityRuleGetterService:
         if not lead:
             return answers.filter(lambda sa: sa.is_last_answer and sa.surveyAnswered.form in forms)
 
-        # Initialize the list to store answers that meet the criteria
+        # Per form we only keep the single latest answer (by started). Fetch that
+        # row with ORDER BY/LIMIT instead of materializing every matching answer
+        # (which dominated POST /sync/lead on large person histories).
         selected_answers = []
 
         for form in forms:
-            this_forms_answers = []
-            # Get the visibility rule for the current form (answer_for_each_lead)
-            answer_for_each_lead = orm.exists(rule for rule in form.visibility_rules if rule.form == form and rule.answer_for_each_lead)
-            # Check if this form has the 'answer_for_each_lead' rule set to True or False
+            answer_for_each_lead = orm.exists(
+                rule
+                for rule in form.visibility_rules
+                if rule.form == form and rule.answer_for_each_lead
+            )
             if answer_for_each_lead:
-                # If answer_for_each_lead is True, include all answers for this form from the given lead
-                lead_answers = answers.filter(lambda sa: sa.surveyAnswered.form == form and sa.lead_answering == lead)
-                # Add answers for the given lead, even if it's not the last answer
-                this_forms_answers.extend(lead_answers[:])
+                # Latest answer for this lead + form
+                latest = (
+                    answers.filter(
+                        lambda sa: sa.surveyAnswered.form == form
+                        and sa.lead_answering == lead
+                    )
+                    .order_by(orm.desc(SurveyAnswer.started))
+                    .first()
+                )
             else:
-                # If answer_for_each_lead is False, include the last answer for the given lead
-                lead_answers = answers.filter(lambda sa: sa.surveyAnswered.form == form and sa.lead_answering == lead)
-                this_forms_answers.extend(lead_answers[:])
-                # For forms with answer_for_each_lead = False, also include answers from other leads
-                other_lead_answers = answers.filter(lambda sa: sa.surveyAnswered.form == form)
-                this_forms_answers.extend(other_lead_answers[:])
-            if this_forms_answers:
-                # If we did get forms, we just get the last one
-                this_forms_answers.sort(key=lambda sa: sa.started, reverse=True)
-                selected_answers.extend([this_forms_answers[0]])
+                # Latest answer for this person + form (any lead)
+                latest = (
+                    answers.filter(lambda sa: sa.surveyAnswered.form == form)
+                    .order_by(orm.desc(SurveyAnswer.started))
+                    .first()
+                )
+            if latest:
+                selected_answers.append(latest)
 
         # Convert the list of selected answers into a query object
         return SurveyAnswer.select().filter(lambda sa: sa in selected_answers)

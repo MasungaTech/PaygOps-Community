@@ -232,10 +232,7 @@
 
     {{ ui.divider(ftext('Offline Token Configuration ')+ui.beta_tag(), small=true) }}
 
-    {{ ui.info_card(type='info', in_card=true, class='mt-3', text='Use this menu to configure the type of tokens that will be available offline
-    for devices of each type of device. Those will be usable for use of those
-    devices with new clients. Make sure to find values that work on the most
-    common offer you use with those devices.') }}
+    {{ ui.info_card(type='info', in_card=true, class='mt-3', text='These tokens are prepared for devices that are not on a contract yet, so an agent can activate a new client while offline. Each row is one token stored on the device. You can add up to 15 tokens. The number of days can be repeated: three rows of 1 day are three separate 1-day tokens, each with its own counter, so they can all be kept offline and used one after another. Choose amounts that match the offers most often sold with this device type.') }}
     {{ ui.info_card(type='warning', in_card=true, text='Even though a type of device might support
     offline mode does not mean all the devices of that type will support it.
     Please check with the manufacturer for more details.')}}

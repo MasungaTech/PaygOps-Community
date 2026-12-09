@@ -803,9 +803,7 @@ class TestScenario1:
         )
 
         addon = AddonService.create(contract, offer.last_version, 1, user, device_serial=device.composed_serial, delivered=True)
-
-        
-        addon = AddonService.create(contract, offer.last_version, 1, user, device_serial=device.composed_serial, delivered=True)
+        AddonService.cancel(addon, user)
 
         offer3 = AddonOfferService.create(
             user,

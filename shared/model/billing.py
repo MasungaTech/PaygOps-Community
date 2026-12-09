@@ -29,6 +29,16 @@ class Bill(db.Entity, ModelDefinitionMixin):
     extra_billing_info = Optional(Json)
 
     def get_breakdown(self):
+        if self.bill_type in (BillingType.old, None):
+            return {
+                type_key: {
+                    f'TIER{tier}': self.billed_items.filter(
+                        lambda bi: bi.type == type_value and bi.tier == tier
+                    ).count()
+                    for tier in range(0, NUMBER_OF_BILLING_TIERS)
+                }
+                for type_key, type_value in OfferType.to_dict().items()
+            }
         # Always premium active-contract rules, independent of platform / bill_type.
         from enterprise_features.services.billing_service import BillingService
 
@@ -37,6 +47,16 @@ class Bill(db.Entity, ModelDefinitionMixin):
         )
 
     def get_aggregated_breakdown(self):
+        if self.bill_type in (BillingType.old, None):
+            return {
+                type_key: {
+                    f'TIER{tier}': self.aggregated_billed_items.filter(
+                        lambda abi: abi.type == type_value and abi.tier == tier
+                    ).count()
+                    for tier in range(0, NUMBER_OF_BILLING_TIERS)
+                }
+                for type_key, type_value in OfferType.to_dict().items()
+            }
         # Always premium active-contract rules, independent of platform / bill_type.
         from enterprise_features.services.billing_service import BillingService
 

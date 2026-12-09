@@ -884,6 +884,8 @@ function addRemoveAnswer(input_name, add) {
         var new_name = input_name+'['+new_index+']'
         new_input = replaceAllInText(new_input, last_name, new_name)
         new_input = replaceAllInText(new_input, 'signed', '') // This is to reinit signatures
+        // Also update the cleaned IDs used by GPS fields
+        new_input = replaceAllInText(new_input, last_name.replace(/\[/g, '_').replace(/\]/g, ''), new_name.replace(/\[/g, '_').replace(/\]/g, ''))
         // We insert and initialize the new elements
         last_answer.after(new_input)
         refreshAllFormsElements()

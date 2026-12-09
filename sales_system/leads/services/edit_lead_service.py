@@ -358,9 +358,16 @@ class EditLeadService(BaseService):
     def pay_deposit_in_cash(cls, this_lead, acting_user, amount=None, offline=False, note=''):
         if not this_lead.offer:
             return [dict({'success': False, 'status': 'LEAD_HAS_NO_OFFER'}, **{'error': 'LEAD_HAS_NO_OFFER'})]
+        # Missing amount means full downpayment; explicit 0 must not (Decimal(0) is falsy).
+        if amount in (None, ''):
+            amount = this_lead.downpayment
+        else:
+            amount = Decimal(amount)
+        if amount == 0:
+            return [dict({'success': False, 'status': 'INVALID_AMOUNT_TOO_LOW'}, error='INVALID_AMOUNT_TOO_LOW')]
+        # Reject zero before offline refund so a bad request cannot wipe a partial payment.
         if offline and this_lead.already_paid:
             cls.refund_deposit(this_lead)
-        amount = Decimal(amount) if amount else this_lead.downpayment
         try:
             answer, payment = collect_cash(acting_user, lead=this_lead, amount=amount, note=note)
         except Error as error:

@@ -7,6 +7,9 @@ import mock
 from payg_loan_system.contracts.services.tests.factories import TestContractCreator
 from payg_loan_system.contracts.models.reconciled_payment_type import ReconciledPaymentType
 from payg_loan_system.contracts.services.contract_repayment_service import ContractRepaymentService
+from payg_loan_system.contracts.services.contract_termination_service import ContractTerminationService
+from payg_loan_system.contracts.models.contract_status import ContractStatus
+from worker_app.tasks.try_reconcile_pending_payments import try_reconcile_pending_payments
 from payg_loan_system.offers.tests.factories import Offer, OfferType
 from payg_loan_system.payments.models.wallet import PaymentWallet, PaymentWalletType
 from payg_loan_system.payments.models.payment import Payment
@@ -17,7 +20,7 @@ from core_system.phone_numbers.services.add_phone_number_service import AddPhone
 from core_system.users.models.user_model import User
 from shared.helpers.client_creator import ClientCreator
 from shared.services.settings_service import SettingsService
-from shared.logger.loggers import AcceptedWithProcessingError
+from shared.logger.loggers import AcceptedWithProcessingError, AlreadyExistsError
 from payg_loan_system.devices.device_api.device_api_errors import DeviceAPIError
 import pytest
 import config
@@ -1004,3 +1007,190 @@ class TestPaymentRouterService:
 
         assert addon.paid
         assert addon2.paid
+
+    def _create_paused_contract(self, name):
+        offer = self._get_or_create_offer()
+        contract = TestContractCreator.create_test_contract(name, offer=offer, npg_device=True)
+        approver = User.get(username="super_admin@test.com")
+        ContractTerminationService.pause_contract(contract, approver, note='', send_sms=False)
+        assert contract.status == ContractStatus.paused
+        return contract, approver
+
+    @orm.db_session
+    @mock.patch('payg_loan_system.payments.services.payment_router_service.PaymentRouterService._get_routing_rules')
+    def test_payment_to_paused_contract_is_saved_as_pending_when_setting_enabled(self, mock_config):
+        mock_config.return_value = {
+            '1': {'routing_attribute': 'memo', 'matching_parameter': 'contract_reference'}
+        }
+        SettingsService.set_setting('AllowPaymentsFromPausedContractsAsPending', True)
+        contract, _ = self._create_paused_contract('test_paused_pending_setting_enabled')
+
+        payment = PaymentRouterService.handle_payment(
+            reference='TESTPAUSED1',
+            amount=1000,
+            sender_name='TESTPAUSEDWALLET1',
+            sender_phone_number='567893',
+            sent_datetime=datetime.now(),
+            memo=contract.reference
+        )
+        orm.flush()
+
+        # The payment is fully handled: not left unprocessed (which would be retried and re-notified every hour)
+        assert payment.processed
+        assert not payment.orphaned
+        reconciliations = payment.reconciled_payments.select()[:]
+        assert len(reconciliations) == 1
+        assert reconciliations[0].type == ReconciledPaymentType.repayment_pending
+        assert reconciliations[0].contract_pending_repayment == contract
+        assert reconciliations[0].repayment is None
+        assert contract.pending_amount == 1000
+        assert contract.status == ContractStatus.paused
+        # Re-sending the same payment does not process it again
+        with pytest.raises(AlreadyExistsError):
+            PaymentRouterService.handle_payment(
+                reference='TESTPAUSED1',
+                amount=1000,
+                sender_name='TESTPAUSEDWALLET1',
+                sender_phone_number='567893',
+                sent_datetime=datetime.now(),
+                memo=contract.reference
+            )
+
+    @orm.db_session
+    @mock.patch('payg_loan_system.payments.services.payment_router_service.PaymentRouterService._get_routing_rules')
+    def test_payment_to_paused_contract_is_orphaned_when_setting_disabled(self, mock_config):
+        mock_config.return_value = {
+            '1': {'routing_attribute': 'memo', 'matching_parameter': 'contract_reference'}
+        }
+        SettingsService.set_setting('AllowPaymentsFromPausedContractsAsPending', False)
+        try:
+            contract, _ = self._create_paused_contract('test_paused_pending_setting_disabled')
+            payment = PaymentRouterService.handle_payment(
+                reference='TESTPAUSED2',
+                amount=1000,
+                sender_name='TESTPAUSEDWALLET2',
+                sender_phone_number='567893',
+                sent_datetime=datetime.now(),
+                memo=contract.reference
+            )
+            orm.flush()
+
+            assert payment.processed
+            assert payment.orphaned
+            assert not payment.reconciled_payments.select()[:]
+            assert not contract.pending_amount
+        finally:
+            SettingsService.set_setting('AllowPaymentsFromPausedContractsAsPending', True)
+
+    @orm.db_session
+    @mock.patch('payg_loan_system.payments.services.payment_router_service.PaymentRouterService._get_routing_rules')
+    def test_pending_payment_of_paused_contract_is_reconciled_when_resumed(self, mock_config):
+        mock_config.return_value = {
+            '1': {'routing_attribute': 'memo', 'matching_parameter': 'contract_reference'}
+        }
+        SettingsService.set_setting('AllowPaymentsFromPausedContractsAsPending', True)
+        contract, approver = self._create_paused_contract('test_paused_pending_then_resumed')
+        payment = PaymentRouterService.handle_payment(
+            reference='TESTPAUSED3',
+            amount=1000,
+            sender_name='TESTPAUSEDWALLET3',
+            sender_phone_number='567893',
+            sent_datetime=datetime.now(),
+            memo=contract.reference
+        )
+        orm.flush()
+        assert contract.pending_amount == 1000
+        repayments_before = contract.repayments.count()
+
+        ContractTerminationService.resume_contract(contract, approver)
+        orm.flush()
+
+        assert contract.status != ContractStatus.paused
+        assert not contract.pending_amount
+        assert contract.repayments.count() > repayments_before
+        reconciliation = payment.reconciled_payments.select().first()
+        assert reconciliation.contract_pending_repayment is None
+        assert reconciliation.repayment is not None
+        assert reconciliation.type == ReconciledPaymentType.repayment
+
+    @orm.db_session
+    @mock.patch('payg_loan_system.payments.services.payment_router_service.PaymentRouterService._get_routing_rules')
+    def test_pending_payment_of_paused_contract_is_released_when_cancelled(self, mock_config):
+        mock_config.return_value = {
+            '1': {'routing_attribute': 'memo', 'matching_parameter': 'contract_reference'}
+        }
+        SettingsService.set_setting('AllowPaymentsFromPausedContractsAsPending', True)
+        contract, approver = self._create_paused_contract('test_paused_pending_then_cancelled')
+        payment = PaymentRouterService.handle_payment(
+            reference='TESTPAUSED4',
+            amount=1000,
+            sender_name='TESTPAUSEDWALLET4',
+            sender_phone_number='567893',
+            sent_datetime=datetime.now(),
+            memo=contract.reference
+        )
+        orm.flush()
+        assert contract.pending_amount == 1000
+        assert not payment.orphaned
+
+        ContractTerminationService.cancel_contract(contract, approver)
+        orm.flush()
+
+        # The money is not stuck on the cancelled contract: it is available to reconcile again
+        assert contract.status == ContractStatus.cancelled
+        assert not contract.pending_amount
+        assert payment.orphaned
+        assert payment.remaining == 1000
+
+    @orm.db_session
+    @mock.patch('payg_loan_system.payments.services.payment_router_service.PaymentRouterService._get_routing_rules')
+    def test_reconcile_pending_payments_task_leaves_paused_contracts_untouched(self, mock_config):
+        mock_config.return_value = {
+            '1': {'routing_attribute': 'memo', 'matching_parameter': 'contract_reference'}
+        }
+        SettingsService.set_setting('AllowPaymentsFromPausedContractsAsPending', True)
+        contract, _ = self._create_paused_contract('test_paused_pending_task')
+        PaymentRouterService.handle_payment(
+            reference='TESTPAUSED5',
+            amount=1000,
+            sender_name='TESTPAUSEDWALLET5',
+            sender_phone_number='567893',
+            sent_datetime=datetime.now(),
+            memo=contract.reference
+        )
+        orm.flush()
+        assert contract.pending_amount == 1000
+
+        # Used to crash for paused contracts: it must wait for the resume instead
+        try_reconcile_pending_payments(contract_id=contract.id)
+        orm.flush()
+
+        assert contract.status == ContractStatus.paused
+        assert contract.pending_amount == 1000
+
+    @orm.db_session
+    @mock.patch('payg_loan_system.payments.services.payment_router_service.PaymentRouterService._get_routing_rules')
+    def test_pending_payment_of_active_contract_is_kept_when_cancelled(self, mock_config):
+        mock_config.return_value = {
+            '1': {'routing_attribute': 'memo', 'matching_parameter': 'contract_reference'}
+        }
+        offer = self._get_or_create_offer()
+        contract = TestContractCreator.create_test_contract('test_active_pending_then_cancelled', offer=offer, npg_device=True)
+        approver = User.get(username="super_admin@test.com")
+        PaymentRouterService.handle_payment(
+            reference='TESTPAUSED6',
+            amount=500,  # below the minimum payment, so it is held as pending
+            sender_name='TESTPAUSEDWALLET6',
+            sender_phone_number='567893',
+            sent_datetime=datetime.now(),
+            memo=contract.reference
+        )
+        orm.flush()
+        assert contract.pending_amount == 500
+
+        ContractTerminationService.cancel_contract(contract, approver)
+        orm.flush()
+
+        # Only payments held because the contract was paused are released on cancellation
+        assert contract.status == ContractStatus.cancelled
+        assert contract.pending_amount == 500

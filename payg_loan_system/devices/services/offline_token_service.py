@@ -48,7 +48,41 @@ class OfflineTokenService(BaseGetterService):
 
     @classmethod
     def should_generate_token_for_device(cls, device):
-        return (device.contract and device.contract.status == ContractStatus.active) or device.stock_item.user
+        if device.contract and device.contract.status == ContractStatus.active:
+            return True
+        stock_item = device.stock_item
+        if not stock_item or not stock_item.last_movement:
+            return False
+        return bool(stock_item.user)
+
+    @classmethod
+    def expected_offline_token_count(cls, device):
+        if device.contract:
+            configs = device.contract.offer.offline_token_configs
+        else:
+            configs = OfflineTokenConfig.select(lambda c: c.device_type == device.type)
+        return configs.count()
+
+    @classmethod
+    def is_missing_offline_tokens(cls, device):
+        if not cls.is_type_compatible(device.type):
+            return False
+        if not cls.should_generate_token_for_device(device):
+            return False
+        expected = cls.expected_offline_token_count(device)
+        if not expected:
+            return False
+        live = device.offline_tokens.filter(lambda t: not t.deleted and not t.used).count()
+        return live < expected
+
+    @classmethod
+    def devices_missing_offline_tokens(cls):
+        from payg_loan_system.devices.model.device import Device
+        compatible_types = cls.get_compatible_device_types()
+        if not compatible_types:
+            return []
+        devices = list(orm.select(device for device in Device if device.type in compatible_types))
+        return [device.id for device in devices if cls.is_missing_offline_tokens(device)]
 
     @classmethod
     def generate_for_device_if_needed(cls, device):
@@ -73,15 +107,12 @@ class OfflineTokenService(BaseGetterService):
 
     @classmethod
     def generate_tokens_for_device(cls, device):
+        tk_configs = cls._token_configs_for_device(device)
+        if not tk_configs:
+            return
         handler = cls._get_handler(device)
-        if device.contract:
-            tk_configs = device.contract.offer.offline_token_configs
-        else:
-            tk_configs = OfflineTokenConfig.select(lambda c: c.device_type == device.type)
-
-        # We generate the new ones
-        for tk_config in tk_configs:
-            token = handler.generate_offline_token(device, tk_config)
+        handler.clear_pending_credit_updates(device)
+        for tk_config, token in zip(tk_configs, handler.generate_offline_tokens(device, tk_configs)):
             device.offline_tokens.create(
                 uuid=token['uuid'],
                 token=token['token'],
@@ -89,6 +120,14 @@ class OfflineTokenService(BaseGetterService):
                 credit_value=token['credit_value'],
                 unit=tk_config.unit
             )
+
+    @classmethod
+    def _token_configs_for_device(cls, device):
+        if device.contract:
+            configs = device.contract.offer.offline_token_configs
+        else:
+            configs = OfflineTokenConfig.select(lambda c: c.device_type == device.type)
+        return sorted(configs, key=lambda config: config.order)
 
     @classmethod
     def _get_handler(cls, device):

@@ -7,16 +7,22 @@ Gateway gives up after 30s and gunicorn kills the worker at 90s. These tests pin
 the request-path budget below the Gateway timeout and make the credit update
 uuid stable so a retry of the same payment cannot credit the device twice.
 """
+from decimal import Decimal
 from types import SimpleNamespace
+from uuid import uuid4
 
 import mock
 import pytest
 import requests
 from flask import Flask
+from pony.orm import db_session, flush, rollback, select
 
 from payg_loan_system.devices.device_api.device_api_errors import DeviceAPIError
 from payg_loan_system.devices.device_api.device_api_request_service import DeviceAPIHelperV2
-from shared.api_helpers.client_helpers.api_helper_object import APIHelper
+from payg_loan_system.devices.model.offline_token_model import OfflineTokenConfig, TokenType
+from payg_loan_system.devices.services.create_device_service import DeviceCreateService
+from payg_loan_system.devices.services.offline_token_service import OfflineTokenService
+from shared.api_helpers.client_helpers.api_helper_object import APIHelper, TestAPIHelper
 
 GATEWAY_TIMEOUT_SECONDS = 30
 MODULE = 'payg_loan_system.devices.device_api.device_api_request_service'
@@ -41,6 +47,47 @@ def _helper_with_mock_api():
     api = mock.Mock()
     api.post.return_value = {'token': '123 456 789', 'credit_value': '2026-11-10T12:00:00'}
     return DeviceAPIHelperV2(api, {}), api
+
+
+class TestOfflineDisablePaygToken:
+
+    def test_disable_payg_pending_token_drops_missing_credit_value(self):
+        helper, api = _helper_with_mock_api()
+        api.post.return_value = {
+            'uuid': 'disable-1',
+            'token': '111 222 333',
+            'credit_value': 'None',
+            'credit_update_type': 'DISABLE_PAYG',
+        }
+        result = helper.generate_offline_token(_device(), SimpleNamespace(
+            credit_value=0, unit='DAYS', type='DISABLE_PAYG'
+        ))
+        assert result['credit_value'] is None
+        assert result['token'] == '111 222 333'
+
+    def test_disable_payg_pending_token_drops_null_credit_value(self):
+        helper, api = _helper_with_mock_api()
+        api.post.return_value = {
+            'uuid': 'disable-2',
+            'token': '444 555 666',
+            'credit_value': None,
+        }
+        result = helper.generate_offline_token(_device(), SimpleNamespace(
+            credit_value=None, unit='DAYS', type='DISABLE_PAYG'
+        ))
+        assert result['credit_value'] is None
+
+    def test_add_credit_pending_token_keeps_credit_value(self):
+        helper, api = _helper_with_mock_api()
+        api.post.return_value = {
+            'uuid': 'add-1',
+            'token': '777 888 999',
+            'credit_value': 7,
+        }
+        result = helper.generate_offline_token(_device(), SimpleNamespace(
+            credit_value=7, unit='DAYS', type='ADD_CREDIT'
+        ))
+        assert result['credit_value'] == 7
 
 
 class TestCreditUpdateTimeoutBudget:
@@ -153,3 +200,65 @@ class TestCreditUpdateUuid:
         second = self._posted_uuid(helper, api, _device(), _credit_data(), None)
         third = self._posted_uuid(helper, api, _device(), _credit_data(), [_repayment(None)])
         assert len({first, second, third}) == 3
+
+
+class TestGenerateOfflineTokenBatch:
+
+    @db_session
+    def test_generation_clears_pending_then_stores_one_token_per_config(self):
+        try:
+            device_type = '1WY'
+            existing_orders = list(select(c.order for c in OfflineTokenConfig if c.device_type == device_type))
+            next_order = max(existing_orders) + 1 if existing_orders else 0
+            OfflineTokenConfig(
+                device_type=device_type,
+                order=next_order,
+                type=TokenType.add_credit,
+                credit_value=Decimal('7'),
+                unit='DAYS'
+            )
+            OfflineTokenConfig(
+                device_type=device_type,
+                order=next_order + 1,
+                type=TokenType.disable_payg,
+                credit_value=Decimal('0'),
+                unit='DAYS'
+            )
+            device = DeviceCreateService.create(str(uuid4()), device_type, 1)
+            flush()
+
+            calls = []
+            original_post = TestAPIHelper.post
+
+            def recording_post(helper, partial_url, params=None, data=None, expected_schema=None, timeout=30, max_attempts=None):
+                calls.append((partial_url, data))
+                return original_post(helper, partial_url, params, data, expected_schema, timeout, max_attempts)
+
+            with mock.patch.object(TestAPIHelper, 'post', recording_post):
+                OfflineTokenService.generate_tokens_for_device(device)
+            flush()
+
+            assert len(calls) == 2
+            assert calls[0][0] == DeviceAPIHelperV2.CLEAR_PENDING_CREDIT_UPDATES.format(device.SerialNumber)
+            assert calls[0][1] is None
+            assert calls[1][0] == DeviceAPIHelperV2.BATCH_CREDIT_UPDATES
+            sent = calls[1][1]['credit_updates']
+            sent_types = [item['credit_update_type'] for item in sent]
+            assert TokenType.add_credit in sent_types
+            disable_items = [item for item in sent if item['credit_update_type'] == TokenType.disable_payg]
+            assert disable_items
+            assert all(set(item) == {'credit_update_type', 'status'} for item in disable_items)
+
+            live = list(device.offline_tokens.filter(lambda token: not token.deleted and not token.used))
+            assert len(live) == OfflineTokenService.expected_offline_token_count(device)
+            assert len(live) == len(sent_types)
+            assert any(
+                token.type == TokenType.add_credit and token.credit_value == Decimal('7')
+                for token in live
+            )
+            assert any(
+                token.type == TokenType.disable_payg and token.credit_value is None
+                for token in live
+            )
+        finally:
+            rollback()

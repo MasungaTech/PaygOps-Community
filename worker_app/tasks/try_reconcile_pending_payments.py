@@ -21,6 +21,9 @@ def try_reconcile_pending_payments(offer_id=None, contract_id=None):
         if contract.status == ContractStatus.completed:
             ContractRepaymentService.clear_pending_payment_if_needed(contract)
             continue
+        if contract.status == ContractStatus.paused:
+            # Pending payments of paused contracts are reconciled automatically when the contract is resumed
+            continue
         try:
             answer = ReconciliationService.get_answer_for_contract(contract)
         except Error:

@@ -1,7 +1,7 @@
 from datetime import datetime
 from payg_loan_system.devices.model.product_sub_type import ProductSubType
 from shared.logger.loggers import Error
-from pony.orm import db_session
+from pony.orm import db_session, flush
 from shared.services.celery_queue_service import CeleryQueueService
 from stock_management_system.models import StockItem, StockMovement
 from stock_management_system.stock_status import StockStatus
@@ -43,5 +43,6 @@ class DeviceCreateService:
                       date=datetime.now(),
                       destination_status=StockStatus.orphaned,
                       product_sub_type=stock_item.device.product_sub_type.id if stock_item.device and stock_item.device.product_sub_type else None)
-        CeleryQueueService.execute_task(refresh_offline_tokens_for_device, device.id)
+        flush()
+        CeleryQueueService.execute_task_after_commit(refresh_offline_tokens_for_device, device.id)
         return device

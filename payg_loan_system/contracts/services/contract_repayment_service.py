@@ -102,7 +102,9 @@ class ContractRepaymentService:
                    contract.discount_price_1 or float('inf'),
                    contract.minimum_payment]
         for bundle in bundles:
-            if bundle <= amount_to_repay:
+            # Skip non-positive bundles (e.g. 0-value offer minimum) so they cannot
+            # swallow prepaid pending without creating a repayment.
+            if bundle and bundle > 0 and bundle <= amount_to_repay:
                 return bundle
         return amount_to_repay
 
@@ -347,11 +349,11 @@ class ContractRepaymentService:
 
     @classmethod
     def check_can_create_repayment(cls, contract, amount_paid, time=None):
-        cls._check_if_contract_active(contract)
         if contract.status == ContractStatus.paused:
             if not SettingsService.get_setting('AllowPaymentsFromPausedContractsAsPending'):
                 raise Error('Cannot reconciliate to paused contracts cause setting is disabled')
             return False
+        cls._check_if_contract_active(contract)
         if not SettingsService.get_setting('EnableContractPaymentsForReversedDownpayments') and not contract.downpayment_fully_paid: 
             if amount_paid < contract.offer.registration_fee:
                 return False

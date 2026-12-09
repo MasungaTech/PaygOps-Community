@@ -11,7 +11,11 @@ from worker_app.tasks.sync_owned_devices import sync_owned_devices
 from worker_app.tasks.healthcheck import beat_healthcheck
 from worker_app.tasks.send_communication_campaign import send_communication_campaign
 from worker_app.tasks.update_analytical_db import update_analytical_db
-from worker_app.tasks.generate_offline_tokens import refresh_offline_tokens_for_device, refresh_offline_tokens_for_applicable_devices
+from worker_app.tasks.generate_offline_tokens import (
+    backfill_missing_offline_tokens,
+    refresh_offline_tokens_for_applicable_devices,
+    refresh_offline_tokens_for_device,
+)
 from worker_app.tasks.update_usage_metrics import update_usage_metrics_for_device, update_usage_metrics_for_all_applicable_devices
 from worker_app.tasks.migrate_mobile_uuids import migrate_mobile_uuids
 from worker_app.tasks.background_migrations_task import background_migration_task
