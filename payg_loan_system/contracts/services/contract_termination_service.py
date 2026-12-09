@@ -5,6 +5,7 @@ from payg_loan_system.actions.give_delay import handle_give_delay_request
 from payg_loan_system.contracts.models.contract_event_model import ContractEvent, ContractEventType
 from payg_loan_system.contracts.models.contract_status import ContractStatus
 from payg_loan_system.contracts.services.contract_repayment_service import ContractRepaymentService
+from payg_loan_system.contracts.services.reconciled_payment_service import ReconciledPaymentService
 from payg_loan_system.devices.device_api.device_api_service import DeviceAPIService
 from payg_loan_system.offers.models import OfferType
 from shared.api_helpers.hook_helpers.process_hook import add_hook_after_commit
@@ -77,6 +78,7 @@ class ContractTerminationService:
     @classmethod
     def cancel_contract(cls, contract, approver, note=None):
 
+        was_paused = contract.status == ContractStatus.paused
         contract.status = ContractStatus.cancelled
         contract.end_time = datetime.now()
         cls._create_contract_event_object(
@@ -87,10 +89,20 @@ class ContractTerminationService:
             note=note if note else ''
         )
 
+        if was_paused:
+            # Payments received while the contract was paused are held as pending and can no longer be
+            # applied once it is cancelled, so we release them to let them be reconciled elsewhere
+            cls._release_pending_payments(contract)
+
         cls._send_data_to_hook_cancelled(contract, approver)
         cls._update_contract_cache(contract)
 
         return {'success': True}
+
+    @classmethod
+    def _release_pending_payments(cls, contract):
+        for pending in list(contract.pending_reconciled_payments_filtered):
+            ReconciledPaymentService.revert(pending)
 
     @classmethod
     def _update_contract_cache(cls, contract):

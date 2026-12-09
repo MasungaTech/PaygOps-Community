@@ -23,7 +23,7 @@ class OffersErrorHandlerService:
         'INVALID_BASE_PRICE': 'The base price of the offer is not a valid number.',
         
         'INVALID_DEVICE_TYPE': 'The device type is not valid.',
-        'TOO_MANY_OFFLINE_TOKEN_CONFIG': 'You cannot add more offline token configs.',
+        'TOO_MANY_OFFLINE_TOKEN_CONFIG': 'You can add at most 15 offline token configs.',
         'OFFLINE_TOKEN_DISABLE_PAYG_FORBIDDEN': 'Disable Payg Tokens are disable for offline mode.',
         'OFFLINE_TOKEN_CONFIG_VALUE_REQUIRED': 'You need to provide a value for the offline token.',
         'OFFLINE_TOKEN_CONFIG_VALUE_BELOW_MINIMUM': 'The value provided for the offline token is below the offer reference value.',

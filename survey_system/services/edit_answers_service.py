@@ -136,7 +136,16 @@ class EditSurveyAnswerAnswersService:
             answers = cls._get_answers_to_question_by_id(answer_dict, question.id)
         else:
             answers = answer_dict.get(question.question.name, answer_dict.get(question.question.slug))
-        if not cls._has_multiple_answers(answers) or question.question.type == QuestionType.gps_surface and not isinstance(answers[0], list):
+        # Empty list must short-circuit: answers[0] raises IndexError for unanswered
+        # optional gps_surface payloads from mobile (e.g. "4002": []).
+        if (
+            not cls._has_multiple_answers(answers)
+            or (
+                question.question.type == QuestionType.gps_surface
+                and answers
+                and not isinstance(answers[0], list)
+            )
+        ):
             answers = [answers]
         return answers
 

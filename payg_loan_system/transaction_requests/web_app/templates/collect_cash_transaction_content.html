@@ -6,7 +6,7 @@
 {% block form %}
     {% if lead is defined %}<input type="hidden" name="lead_id:number" value="{{lead.id}}">{% else %}
     {{ transaction.device_selector_macro() }}{% endif %}
-    {{ forms.input('amount:number', 'Amount Collected', type='number', required=true, id="amount", size=6 if lead is defined else 12) }}
+    {{ forms.input('amount:number', 'Amount Collected', type='number', required=true, not_zero=true, id="amount", size=6 if lead is defined else 12) }}
     {{ forms.input('note', 'Notes', type="textarea", size=6 if lead is defined else 12, max=40) }}
 {% endblock %}
 

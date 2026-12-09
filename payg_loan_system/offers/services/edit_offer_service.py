@@ -150,14 +150,14 @@ class EditOfferService(BaseService):
             elif this_offer.type in [OfferType.loan, OfferType.time_based]:
                 if this_offer.type == OfferType.time_based:
                     payment_frequency = data.get('payment_frequency')
-                    payment_day_of_month = data.get('payment_day_of_month', None)
-                    if payment_day_of_month == "":
-                        payment_day_of_month = None
-                    if payment_day_of_month:
-                        data['free_credit_at_start']=0
-                        this_offer.allow_pro_rata = False
-                        this_offer.forgive_lateness = False
-                    this_offer.payment_day_of_month = payment_day_of_month
+                    # Do not clear the payment day when editing an unrelated field.
+                    if 'payment_day_of_month' in data:
+                        payment_day_of_month = data['payment_day_of_month'] or None
+                        if payment_day_of_month:
+                            data['free_credit_at_start'] = 0
+                            this_offer.allow_pro_rata = False
+                            this_offer.forgive_lateness = False
+                        this_offer.payment_day_of_month = payment_day_of_month
                     if payment_frequency:
                         payment_frequency = canonical_payment_frequency(payment_frequency)
                         if payment_frequency == MONTHLY_PAYMENT_FREQUENCY:

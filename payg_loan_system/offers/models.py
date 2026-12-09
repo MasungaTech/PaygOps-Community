@@ -135,7 +135,9 @@ BASE_OFFER_SCHEMA = OrderedDict({
             "value": lambda o: o.notes
         },
         'offline_token_config': {
-            "example": {},
+            "type": "array",
+            "items": {"type": "object"},
+            "example": [],
             "description": "Configuration for offline token",
         },
         'base_price_amount_can_be_negative': {
@@ -150,6 +152,8 @@ BASE_OFFER_SCHEMA = OrderedDict({
     "create_forbidden": ["id"],
     "edit_required": [],
     "edit_forbidden": ["id"],
+    # These identify the offer or its version; the edit service never changes them.
+    "edit_no_docs": ["type", "based_on"],
     "edit_allowed": [],
     "view_required": [],
     "view_allowed": [],
@@ -710,6 +714,7 @@ class UsageBasedOffer(Offer, UsageBasedOfferInterface):
                 "description": "Amount if units equivalent to `discount_price_2_amount`"
             },
         })
+        definition["edit_no_docs"].append("minimum_payment")
         definition['properties']['type'].update({"const": OfferType.usage_based, "example": OfferType.usage_based})
         del definition['properties']['type']['enum']
         definition['create_required'] += ["downpayment", "free_credit_at_start_usage_based", "credit_unit", "base_price_amount", "base_price_credit_in_units", "discount_price_1_amount", "discount_price_1_credit_in_units", "discount_price_2_amount", "discount_price_2_credit_in_units"]

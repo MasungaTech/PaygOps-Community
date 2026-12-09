@@ -288,6 +288,8 @@ class DeviceAPIHelperV1(DeviceAPIHelperBase):
 class DeviceAPIHelperV2(DeviceAPIHelperBase):
 
     CREDIT_UPDATES = 'credit_updates/'
+    BATCH_CREDIT_UPDATES = 'credit_updates/batch'
+    CLEAR_PENDING_CREDIT_UPDATES = 'devices/{}/credit_updates/clear_pending'
     DEVICES_ENDPOINT = 'devices/'
     SUPPORTED_UNIT_TYPES_ENDPOINT = 'support/'
     DEVICE_METRIC_TYPES_ENDPOINT = 'devices/{}/metrics'
@@ -321,12 +323,22 @@ class DeviceAPIHelperV2(DeviceAPIHelperBase):
                 return {
                     'uuid': result['uuid'],
                     'token': result['token'],
-                    'credit_value': result['credit_value']
+                    'credit_value': self._pending_credit_value(data, result)
                 }
             self._create_token_from_result(device, result, repayments)
             return result['token']
         NotificationsService.add_token_generation_error_notification(device, result.get('error', ''))
         return self._result_or_error(result)
+
+    @staticmethod
+    def _pending_credit_value(data, result):
+        # Disable PAYG has no amount. The device cloud sends that as JSON null or the text "None".
+        if data.get('credit_update_type') == TokenType.disable_payg:
+            return None
+        value = result.get('credit_value')
+        if value in (None, 'None', ''):
+            return None
+        return value
 
     @classmethod
     def _credit_update_call_options(cls):
@@ -403,6 +415,52 @@ class DeviceAPIHelperV2(DeviceAPIHelperBase):
             'credit_update_type': token_config.type,
             'status': 'PENDING'
         })
+
+    def clear_pending_credit_updates(self, device):
+        result = self._post(
+            self.CLEAR_PENDING_CREDIT_UPDATES.format(device.SerialNumber),
+            **self._credit_update_call_options()
+        )
+        return self._result_or_error(result)
+
+    def generate_offline_tokens(self, device, token_configs):
+        credit_updates = [self._pending_credit_update(token_config) for token_config in token_configs]
+        result = self._post(
+            self.BATCH_CREDIT_UPDATES,
+            data={
+                'device_serial_number': device.SerialNumber,
+                'credit_updates': credit_updates,
+            },
+            **self._credit_update_call_options()
+        )
+        result = self._result_or_error(result)
+        if not isinstance(result, list) or len(result) != len(credit_updates):
+            NotificationsService.add_token_generation_error_notification(device, 'INVALID_BATCH_RESPONSE')
+            raise DeviceAPIError('INVALID_BATCH_RESPONSE')
+        tokens = []
+        for update, item in zip(credit_updates, result):
+            if not isinstance(item, dict) or 'uuid' not in item:
+                NotificationsService.add_token_generation_error_notification(device, 'INVALID_BATCH_RESPONSE')
+                raise DeviceAPIError('INVALID_BATCH_RESPONSE')
+            tokens.append({
+                'uuid': item['uuid'],
+                'token': item.get('token') or 'NO_TOKEN',
+                'credit_value': self._pending_credit_value(update, item),
+            })
+        return tokens
+
+    @staticmethod
+    def _pending_credit_update(token_config):
+        # Disable PAYG has no amount. Sending one makes the device cloud answer with the text "None".
+        update = {
+            'credit_update_type': token_config.type,
+            'status': 'PENDING',
+        }
+        if token_config.type == TokenType.disable_payg:
+            return update
+        update['credit_value'] = token_config.credit_value
+        update['credit_unit'] = token_config.unit
+        return update
 
     def mark_offline_token_used(self, device, offline_token):
         data = {'status': 'COMMITTED', 'commit_time': offline_token.commit_time}

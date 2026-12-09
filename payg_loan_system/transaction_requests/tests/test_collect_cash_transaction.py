@@ -1,10 +1,13 @@
 import uuid
 import json
+import pytest
 from pony.orm import db_session
 from payg_loan_system.transaction_requests.services.collect_cash_service import \
     CollectCashTransactionService
 from core_system.users.models.user_model import User
 from shared.helpers.client_creator import ClientCreator
+from shared.logger.loggers import Error
+from sales_system.leads.services.edit_lead_service import EditLeadService
 
 
 class TestCollectCashTransaction:
@@ -70,3 +73,37 @@ class TestCollectCashTransaction:
         assert lead.already_paid == 15
         assert lead.get_cash_account().get_total_payments() == \
             lead.get_cash_account().get_total_reconciled() == 15
+
+    @db_session
+    def test_collect_cash_transaction_for_lead_rejects_zero_amount(self):
+        lead = ClientCreator.create_lead()
+        user = User.get(username="super_admin@test.com")
+        downpayment = lead.downpayment
+
+        with pytest.raises(Error) as error:
+            CollectCashTransactionService.create(
+                user=user,
+                uuid=str(uuid.uuid1()),
+                lead_id=lead.id,
+                amount=0,
+                note='zero should be rejected'
+            )
+
+        assert error.value.code == 'INVALID_AMOUNT_TOO_LOW'
+        assert not lead.deposit_paid
+        assert lead.already_paid == 0
+        assert lead.reconciled_payments.count() == 0
+        assert lead.downpayment == downpayment
+
+    @db_session
+    def test_pay_deposit_in_cash_rejects_zero_without_using_full_downpayment(self):
+        lead = ClientCreator.create_lead()
+        user = User.get(username="super_admin@test.com")
+
+        answer = EditLeadService.pay_deposit_in_cash(lead, user, amount=0)
+
+        assert answer[0]['success'] is False
+        assert answer[0]['status'] == 'INVALID_AMOUNT_TOO_LOW'
+        assert not lead.deposit_paid
+        assert lead.already_paid == 0
+        assert lead.reconciled_payments.count() == 0

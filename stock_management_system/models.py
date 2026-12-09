@@ -110,14 +110,30 @@ class StockItem(db.Entity, ModelDefinitionMixin):
                     "example": 123,
                     "type": "integer",
                     "description": "Entity in possession of the stock item (if in_stock)"
+                },
+                'serial_number': {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24,
+                    "example": "1324",
+                    "description": "Serial number of the Non-PAYGO device, without the NPG- prefix. The stored device serial is NPG- followed by this value.",
+                    "value": lambda o: o.device.SerialNumber if o.device else None,
+                },
+                'product_sub_type_id': {
+                    "type": "integer",
+                    "example": 12,
+                    "description": "ID of an existing serialized NPG product sub-type. Omit to create the device without a sub-type.",
+                    "value": lambda o: o.device.product_sub_type.id if o.device and o.device.product_sub_type else None,
                 }
             },
-            "create_required": [],
-            "create_allowed": [],
+            "create_required": ["serial_number"],
+            "create_allowed": ["serial_number", "product_sub_type_id"],
             "edit_required": [],
             "edit_allowed": [],
+            "edit_forbidden": ["serial_number", "product_sub_type_id"],
             "view_required": [],
-            "view_allowed": None
+            "view_allowed": None,
+            "view_forbidden": ["serial_number", "product_sub_type_id"]
         }
     
     def before_update(self):
@@ -126,7 +142,7 @@ class StockItem(db.Entity, ModelDefinitionMixin):
     def after_update(self):
         if self.device:
             self.device.update_cached_data()
-            CeleryQueueService.execute_task(refresh_offline_tokens_for_device, self.device.id)
+            CeleryQueueService.execute_task_after_commit(refresh_offline_tokens_for_device, self.device.id)
 
 class StockMovement(db.Entity, ModelDefinitionMixin):
     stock_item = Required(StockItem, column="stock_item")

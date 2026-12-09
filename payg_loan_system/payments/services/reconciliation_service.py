@@ -366,8 +366,17 @@ class ReconciliationService:
         note = f'Manually reconciled by {user.full_name} ({user.id})' if user else ''
         force_time = force_time or (datetime.now() if user else None)
         with db_session:
+            # Existing pending repayments can contribute to a new repayment,
+            # so the repayment total is not necessarily the amount used from
+            # this payment (or wallet).
+            source_remaining_before = payment.remaining if payment else account.get_balance() if account else None
             repayments = ContractRepaymentService.repay_and_reconcile(
                 contract, payment, account, amount, note, force_time=force_time, origin_reconciled_payment=origin_reconciled_payment
+            )
+            source_remaining_after = payment.remaining if payment else account.get_balance() if account else None
+            amount_reconciled_from_source = (
+                source_remaining_before - source_remaining_after
+                if source_remaining_before is not None else None
             )
             if payment:
                 payment.processed = True
@@ -387,8 +396,10 @@ class ReconciliationService:
                 repayments = repayments[1:]
             if repayments:
                 answer += cls._generate_activation_answer_if_possible(contract, repayments)
-                if amount: # we need this in case we continue reconciling things for completed contracts
-                    amount = amount - sum([r.amount_paid for r in repayments])
+                # We need this in case we continue reconciling things for completed contracts.
+                # Do not subtract the pending portion that came from older payments.
+                if amount is not None and amount_reconciled_from_source is not None:
+                    amount -= amount_reconciled_from_source
             if contract.pending_amount and contract.status == ContractStatus.paused:
                 answer += cls._get_pending_payment_answer_for_paused_contract(contract, payment)
             elif contract.pending_amount and contract.status != ContractStatus.paused:
@@ -397,7 +408,7 @@ class ReconciliationService:
                 ) if contract.downpayment_fully_paid else [
                     cls._get_incomplete_downpayment_answer_for_contract(contract, payment)
                 ]
-            if contract.status == ContractStatus.completed and payment and payment.orphaned:
+            if contract.status == ContractStatus.completed and payment and payment.orphaned and (amount is None or amount > 0):
                 orm.flush()
                 answer += cls.get_answer_for_contract(
                     contract, payment, amount, account, user, force_time
@@ -642,7 +653,7 @@ class ReconciliationService:
         return [{
             'success': True,
             'status': 'PAYMENT_FOR_PAUSED_CONTRACT_SETTING_ENABLED',
-            'amount': round_if_exists(payment.Amount),
+            'amount': round_if_exists(payment.Amount if payment else contract.pending_amount),
             'name': contract.client.person.name,
             'surname': contract.client.person.surname,
             'contract_reference': contract.reference,

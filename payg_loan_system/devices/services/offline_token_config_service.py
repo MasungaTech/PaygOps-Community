@@ -7,7 +7,8 @@ from worker_app.tasks.generate_offline_tokens import refresh_offline_tokens_for_
 
 
 class OfflineTokenConfigService:
-    MAXIMUM_CONFIG_LENGTH = 5
+    # Keep in sync with max_offline_token_configs in offline_token_config_macros.html
+    MAXIMUM_CONFIG_LENGTH = 15
 
     @classmethod
     def edit_offer_token_config(cls, config_data, offer):
@@ -17,7 +18,7 @@ class OfflineTokenConfigService:
         cls._delete_existing_config(offer.offline_token_configs)
         for order in range(len(config_data)):
             cls._add_token_config_option(order, config_data[order], offer=offer)
-        CeleryQueueService.execute_task(refresh_offline_tokens_for_applicable_devices, offer_id=offer.id)
+        CeleryQueueService.execute_task_after_commit(refresh_offline_tokens_for_applicable_devices, offer_id=offer.id)
 
     @classmethod
     def edit_device_type_token_config(cls, config_data, device_type):
@@ -29,7 +30,7 @@ class OfflineTokenConfigService:
         cls._delete_existing_config(cls.get_config_for_device_type(device_type))
         for order in range(len(config_data)):
             cls._add_token_config_option(order, config_data[order], device_type=device_type)
-        CeleryQueueService.execute_task(refresh_offline_tokens_for_applicable_devices, device_type=device_type)
+        CeleryQueueService.execute_task_after_commit(refresh_offline_tokens_for_applicable_devices, device_type=device_type)
 
     @classmethod
     def get_config_for_device_type(cls, device_type):

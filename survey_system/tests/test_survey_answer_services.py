@@ -3,18 +3,84 @@ from datetime import date, datetime
 import pytest
 from mock import MagicMock, patch
 
+from survey_system.models.question_type import QuestionType
 from survey_system.services.edit_answers_service import EditSurveyAnswerAnswersService
 from survey_system.services.individual_answer_service import AnswerService
 
 
-def _ordered_question(name, slug=None, question_id=1, ordered_id=None):
+def _ordered_question(name, slug=None, question_id=1, ordered_id=None, question_type=None):
     question = MagicMock()
     question.id = ordered_id if ordered_id is not None else question_id
     question.question = MagicMock()
     question.question.name = name
     question.question.slug = slug or name.lower().replace(' ', '-')
     question.question.id = question_id
+    question.question.type = question_type
     return question
+
+
+class TestGetAnswersToQuestionGpsSurface:
+    """Regression: empty optional gps_surface must not IndexError on answers[0]."""
+
+    def test_empty_gps_surface_list_returns_empty_list(self):
+        question = _ordered_question(
+            'Surface harvest',
+            'surface-harvest',
+            question_id=4002,
+            question_type=QuestionType.gps_surface,
+        )
+        result = EditSurveyAnswerAnswersService._get_answers_to_question(
+            question, {'4002': []}, use_names=False
+        )
+        assert result == []
+
+    def test_flat_gps_surface_coords_are_wrapped_as_single_area(self):
+        question = _ordered_question(
+            'Surface harvest',
+            'surface-harvest',
+            question_id=4002,
+            question_type=QuestionType.gps_surface,
+        )
+        flat = [
+            {'gps_latitude': 1.0, 'gps_longitude': 1.0},
+            {'gps_latitude': 2.0, 'gps_longitude': 2.0},
+            {'gps_latitude': 3.0, 'gps_longitude': 3.0},
+        ]
+        result = EditSurveyAnswerAnswersService._get_answers_to_question(
+            question, {'4002': flat}, use_names=False
+        )
+        assert result == [flat]
+
+    def test_multi_area_gps_surface_is_left_as_list_of_areas(self):
+        question = _ordered_question(
+            'Surface harvest',
+            'surface-harvest',
+            question_id=4002,
+            question_type=QuestionType.gps_surface,
+        )
+        areas = [
+            [
+                {'gps_latitude': 1.0, 'gps_longitude': 1.0},
+                {'gps_latitude': 2.0, 'gps_longitude': 2.0},
+                {'gps_latitude': 3.0, 'gps_longitude': 3.0},
+            ]
+        ]
+        result = EditSurveyAnswerAnswersService._get_answers_to_question(
+            question, {'4002': areas}, use_names=False
+        )
+        assert result == areas
+
+    def test_missing_gps_surface_answer_wraps_none(self):
+        question = _ordered_question(
+            'Surface harvest',
+            'surface-harvest',
+            question_id=4002,
+            question_type=QuestionType.gps_surface,
+        )
+        result = EditSurveyAnswerAnswersService._get_answers_to_question(
+            question, {'3997': 'Neww'}, use_names=False
+        )
+        assert result == [None]
 
 
 class TestSurveyInterfaces:

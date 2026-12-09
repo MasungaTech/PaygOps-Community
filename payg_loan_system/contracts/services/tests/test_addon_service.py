@@ -441,6 +441,56 @@ class TestAddonService:
         assert captured['messages'] == 1
 
     @db_session
+    def test_create_with_delivered_sets_delivery_date_to_now(self, api_client, good_api_key):
+        user = UserGetterService.get_by_username("super_admin@test.com")
+        contract = ClientCreator.create(api_client, good_api_key).contracts.select().first()
+        offer = AddonOfferService.create(
+            user,
+            "DELIVERED ON CREATE OFFER",
+            "DELIVERED_ON_CREATE_OFFER",
+            "10",
+            AddOnCategory.get(name="Purchasing"),
+            AddOnType.lump_sum,
+            available=True,
+            need_approval=True,
+            purchasing_addon=True
+        )
+        before = datetime.now().replace(microsecond=0)
+        addon = AddonService.create(contract, offer.last_version, 1, user, delivered=True)
+        after = datetime.now().replace(microsecond=0)
+
+        assert addon.delivered is True
+        assert addon.delivery_date is not None
+        assert before <= addon.delivery_date.replace(microsecond=0) <= after
+        assert addon.delivery_date != contract.start_time
+        assert addon.delivery_date_with_default() == addon.delivery_date
+
+    @db_session
+    def test_delivery_date_with_default_does_not_fallback(self, api_client, good_api_key):
+        user = UserGetterService.get_by_username("super_admin@test.com")
+        contract = ClientCreator.create(api_client, good_api_key).contracts.select().first()
+        offer = AddonOfferService.create(
+            user,
+            "NO DELIVERY DATE FALLBACK OFFER",
+            "NO_DELIVERY_DATE_FALLBACK_OFFER",
+            "10",
+            AddOnCategory.get(name="Product"),
+            AddOnType.lump_sum,
+            available=True,
+            need_approval=True
+        )
+        planned = datetime.now().replace(microsecond=0)
+        addon = AddonService.create(
+            contract, offer.last_version, 1, user, delivered=False, planned_delivery_date=planned
+        )
+        AddonService.set_delivery_status(addon, user, delivered=True, registering=True)
+
+        assert addon.delivered is True
+        assert addon.delivery_date is None
+        assert addon.planned_delivery_date.replace(microsecond=0) == planned
+        assert addon.delivery_date_with_default() is None
+
+    @db_session
     def test_delivering_purchasing_addon_on_lump_sum_contract_does_not_crash(
         self, api_client, good_api_key, super_admin_user, monkeypatch
     ):

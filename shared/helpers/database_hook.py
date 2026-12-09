@@ -32,8 +32,15 @@ else:
     original_commit = pony.orm.core.SessionCache.commit
     original_rollback = pony.orm.core.SessionCache.rollback
 
+    def _take_after_commit_callbacks(cache):
+        callbacks = getattr(cache, 'after_commit_callbacks', None) or {}
+        cache.after_commit_callbacks = {}
+        return list(callbacks.values())
+
     def new_commit(cache):
         original_commit(cache)
+        for callback in _take_after_commit_callbacks(cache):
+            callback()
         if hasattr(cache, 'commit_hooks'):
             print(f'Executing {len(cache.commit_hooks)} hooks...')
             skipped_hooks = get_skipped_hooks()
@@ -47,6 +54,8 @@ else:
 
 
     def new_rollback(cache):
+        if hasattr(cache, 'after_commit_callbacks'):
+            cache.after_commit_callbacks = {}
         if hasattr(cache, 'commit_hooks'):
             cache.commit_hooks = {}
             print(f'Hook queue cleared')

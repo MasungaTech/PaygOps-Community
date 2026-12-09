@@ -60,7 +60,7 @@ class DeviceAPIService:
         handler = DeviceAPIRequestService.get_device_api_helper(device.type)
         result = handler.post_credit_update(device, data=data, request_code=clean_code, repayments=repayments)
         cls.subscribe_or_unsubscribe_to_new_data_hook(device)
-        CeleryQueueService.execute_task(refresh_offline_tokens_for_device, device.id)
+        CeleryQueueService.execute_task_after_commit(refresh_offline_tokens_for_device, device.id)
         return result
 
     @classmethod

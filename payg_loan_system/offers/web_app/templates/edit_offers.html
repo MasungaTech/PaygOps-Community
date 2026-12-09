@@ -361,7 +361,7 @@
     </div {{ ui.collapsible_card_end() }}>
 
     <div {{ ui.collapsible_card_start(title='Offline Token Configuration', uicon='device', class='mt-4', active=false) }}>
-        {{ ui.info_card(type='info', in_card=true, class='mt-3', text='Use this menu to configure the type of tokens that will be available offline for this offer. Those will be usable for existing clients on that offer and must be valid amount of days to buy.')}}
+        {{ ui.info_card(type='info', in_card=true, class='mt-3', text='These tokens are prepared for clients already on this offer, so they can be topped up while offline. Each row is one token. You can add up to 15 tokens. The number of days can be repeated: three rows of 1 day means three separate 1-day tokens, each with its own counter. Each value must be a number of days a client can buy on this offer.')}}
         {{ offline_tokens.offline_token_config_card(this_offer.offline_token_configs, no_submit=true) }}
     </div {{ ui.collapsible_card_end() }}
 

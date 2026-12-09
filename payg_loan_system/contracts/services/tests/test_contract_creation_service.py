@@ -5,6 +5,13 @@ from payg_loan_system.contracts.models.repayment_discount_types import ContractR
 from mock import patch
 from flask_login import current_user
 from pony.orm import db_session, flush
+from core_system.users.services.user_getter_service import UserGetterService
+from payg_loan_system.actions.registration import register_lead
+from payg_loan_system.contracts.models.addon_category import AddOnCategory
+from payg_loan_system.contracts.models.addons_model import AddOnLoanExtensionMode, AddOnType
+from payg_loan_system.contracts.models.contract_status import ContractStatus
+from payg_loan_system.contracts.services.addon_service import AddonService
+from payg_loan_system.contracts.services.addons.addon_offer_service import AddonOfferService
 from payg_loan_system.contracts.services.contract_creation_service import ContractCreationService
 from payg_loan_system.contracts.services.tests.factories import ContractFactory, DeviceFactory
 from payg_loan_system.offers.tests.factories import TimeOfferFactory
@@ -102,3 +109,61 @@ class TestContractCreationService:
         lead = ClientCreator.create_lead()
         ClientCreator.register_lead(api_client, good_api_key, lead, extra_paid=Decimal('0.5'))
         assert lead.contract.repayments.select()[:][-1].discount_type == ContractRepaymentDiscountTypes.downpayment
+
+    @db_session
+    def test_full_prepay_on_zero_value_offer_with_loan_addons_completes_without_device(
+        self, api_client, good_api_key
+    ):
+        """
+        Offer with 0 downpayment / 0 value, loan value from amount-mode add-ons.
+        Collecting the full contract value at downpayment must reconcile onto the
+        new contract even when registration has no device (cannot auto-activate).
+        """
+        user = UserGetterService.get_by_username('super_admin@test.com')
+        lead = ClientCreator.create_lead(offer_data={
+            'code': 'ZERO_VALUE_ADDON_PREPAY',
+            'name': 'Zero value addon prepay',
+            'type': 'Loan',
+            'downpayment': 0,
+            'time_to_ownership_in_days': 100,
+            'time_given_at_start_in_days': 0,
+            'base_price_amount': 0,
+            'base_price_time_in_days': 1,
+            'family': 'Home',
+            'automatic_unlock_code_sending': 'True',
+            'in_use_for_new_leads': 'True',
+            'can_be_approved_and_registered': 'True',
+            'linked_to_product': False,
+        })
+        addon_offer = AddonOfferService.create(
+            user,
+            'Agricultural lime test',
+            'AGRI_LIME_PREPAY_TEST',
+            '100',
+            AddOnCategory.get(name='Product'),
+            AddOnType.loan,
+            need_approval=False,
+            available=True,
+            loan_mode=AddOnLoanExtensionMode.amount,
+            pre_sales=True,
+            downpayment='20',
+        )
+        AddonService.create(None, addon_offer.last_version, 5, user, lead=lead)
+        flush()
+
+        # Addon DP 100 + loan portion 400 = 500 total; pay the full amount at deposit.
+        assert lead.downpayment == Decimal('100')
+        assert lead.future_contract_value == Decimal('500')
+        ClientCreator.pay_deposit_for_lead(api_client, good_api_key, lead, extra_paid=Decimal('500'))
+        lead = type(lead).get(id=lead.id)
+        assert lead.deposit_paid
+        assert lead.already_paid == Decimal('500')
+
+        answer = register_lead(user, lead, this_device=None)
+        assert answer[0]['success'], answer
+        contract = lead.contract
+        assert contract is not None
+        assert contract.linked_device is None
+        assert contract.pending_amount == 0
+        assert contract.get_outstanding_balance_discounted() == 0
+        assert contract.status == ContractStatus.completed

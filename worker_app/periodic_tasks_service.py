@@ -25,6 +25,7 @@ from worker_green_app.tasks.green_healthcheck import green_healthcheck
 from worker_app.tasks.check_adb import check_adb_running, check_adb_coherence
 from worker_app.tasks.check_redis_status_reports import check_redis_status_reports
 from worker_app.tasks.background_migrations_task import background_migration_task
+from worker_app.tasks.generate_offline_tokens import backfill_missing_offline_tokens
 from worker_app.tasks.check_db_health import check_db_health
 from shared.services.settings_service import SettingsService
 from shared.helpers.clock import Clock
@@ -69,6 +70,7 @@ class PeriodicTasksService:
             {'name': 'backup_files_not_previously_uploaded', 'function': backup_files_not_previously_uploaded.s() , 'schedule': crontab(minute=0, hour='*/1')},
             {'name': 'try-reconcile-pending-payments', 'function': try_reconcile_pending_payments.s(), 'schedule': cls._local_cron(time(2, 0), day_of_month='*')},
             {'name': 'cleanup-unassigned-phone-numbers', 'function': background_migration_task.s('cleanup_unassigned_phone_numbers'), 'schedule': cls._local_cron(time(4, 15), day_of_week='0')},
+            {'name': 'backfill-missing-offline-tokens', 'function': backfill_missing_offline_tokens.s(), 'schedule': crontab(minute=15, hour='*/6')},
         ]
 
         if ENABLE_ENTERPRISE_FEATURES:

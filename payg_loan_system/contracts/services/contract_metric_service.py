@@ -29,12 +29,12 @@ class ExpectedRepaymentTable:
 
     @property
     def completed(self):
-        return self.maximum and self.maximum == self.total
+        return self.maximum is not None and self.maximum == self.total
 
     def add_point(self, time: datetime, amount: Decimal, type: str = 'Contract Payment') -> None:
         if self.completed and amount > 0:
             return
-        if self.maximum:
+        if self.maximum is not None:
             amount = min(amount, self.maximum-self.total)
         self.total += amount
         self.points.append((time, amount, self.total, type, self.maximum))
@@ -467,7 +467,7 @@ class IndividualContractMetricMixin:
                 offer = self.offer_at(current_time)
 
             # if any of the events that pauses (or finish) the contract
-            if (price == 0 or table.completed) and not skip_next_point:
+            if (price <= 0 or table.completed) and not skip_next_point:
                 #if the contract resumes later (i.e there are still events in the future)
                 if prices_data or delays_data or expected_paid_changes_data:
                     current_time = min(
@@ -484,7 +484,7 @@ class IndividualContractMetricMixin:
             # We add a new point
             if not skip_next_point:
                 # We use this trick to avoid a very small last payment
-                if table.maximum and table.total and price:
+                if table.maximum is not None and table.total and price:
                     left_to_pay_after = table.maximum-(table.total+price)
                     if left_to_pay_after < max_rounding_discount:
                         price = price + left_to_pay_after

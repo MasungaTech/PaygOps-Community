@@ -170,7 +170,10 @@ class CollectCashTransactionService(TransactionService):
             amount = Decimal(str(kwargs['amount']))
         except (KeyError, ValueError) as e:
             raise Error('INVALID_NUMBER_FORMAT') from e
-        
+        # Reject zero here for web/mobile/offline; do not change Payment rules used by offtaking.
+        if amount == 0:
+            raise Error('INVALID_AMOUNT_TOO_LOW')
+
         contract_for_payment = this_device.contract if this_device and this_device.contract else this_contract
         if contract_for_payment and contract_for_payment.status == ContractStatus.paused:
             raise Error('CONTRACT_PAUSED')

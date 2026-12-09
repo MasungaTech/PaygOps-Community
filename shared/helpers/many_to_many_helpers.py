@@ -26,15 +26,22 @@ def edit_many_to_many(object, name, data, objects, model_property=None):
     if not model_property:
         model_property = name
 
-    add_ids = data.get(f'add_{name}_ids', [])
-    remove_ids = data.get(f'remove_{name}_ids', [])
-    if add_ids or remove_ids:
+    add_key = f'add_{name}_ids'
+    remove_key = f'remove_{name}_ids'
+    legacy_key = f'{name}_ids'
+    # Partial edits (for example CSV bulk actions) omit columns that should stay unchanged.
+    if add_key not in data and remove_key not in data and legacy_key not in data:
+        return
+
+    add_ids = data.get(add_key, [])
+    remove_ids = data.get(remove_key, [])
+    if add_key in data or remove_key in data:
         common = set(add_ids) & set(remove_ids)
         if common:
             raise Error(f'The same Object was set to add and to remove to {name}')
     else:
         # This is to support legacy modes and UI where allowed by schema
-        all_ids = data.get(f'{name}_ids', [])
+        all_ids = data.get(legacy_key, [])
         current_ids = [o.id for o in getattr(object, model_property)]
         add_ids = [a for a in all_ids if a not in current_ids]
         remove_ids = [a for a in current_ids if a not in all_ids]

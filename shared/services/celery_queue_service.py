@@ -22,7 +22,7 @@ class CeleryQueueService:
         'check_cached_data_now', 'update_cached_data_now', 'update_analytical_db',
         'compute_csv_data_now', 'backup_file_now', 'fix_payment_processing',
         'check-adb-coherence', 'send_payment_reminder_sms_now', 'check_db_consistency',
-        'update_contract_status'
+        'update_contract_status', 'backfill_missing_offline_tokens'
     ]
 
     @classmethod
@@ -258,4 +258,28 @@ class CeleryQueueService:
     def execute_task(cls, task, *args, **kwargs):
         if TEST_MODE: task(*args, **kwargs)
         else: cls.execute_task_by_name(task.name, *args, **kwargs)
+
+    @classmethod
+    def execute_task_after_commit(cls, task, *args, **kwargs):
+        # Importing the hook module installs the SessionCache commit wrapper that
+        # runs after_commit_callbacks. Webhook skip_hook does not apply to them.
+        import shared.helpers.database_hook  # noqa: F401
+        from pony.orm.core import TransactionError
+        from core_system.core_entities import db
+        try:
+            cache = db._get_cache()
+        except TransactionError:
+            cls.execute_task(task, *args, **kwargs)
+            return
+        if not hasattr(cache, 'after_commit_callbacks') or cache.after_commit_callbacks is None:
+            cache.after_commit_callbacks = {}
+        bound_kwargs = dict(kwargs)
+        cache.after_commit_callbacks[cls._after_commit_key(task, args, bound_kwargs)] = (
+            lambda task=task, args=args, kwargs=bound_kwargs: cls.execute_task(task, *args, **kwargs)
+        )
+
+    @staticmethod
+    def _after_commit_key(task, args, kwargs):
+        name = getattr(task, 'name', None) or getattr(task, '__name__', repr(task))
+        return (name, args, tuple(sorted(kwargs.items())))
     

@@ -2,6 +2,7 @@ from constants import VIEW_GLOBAL_STOCK_PERMS, VIEW_STOCK_PERMS
 from shared.api_helpers.base_api_class_all import BaseAPIResourceAll
 from shared.api_helpers.base_api_class_individual import BaseAPIResourceIndividual
 from stock_management_system.models import StockMovement, StockItem
+from stock_management_system.services.stock_item_creation_service import StockItemCreationService
 from stock_management_system.services.stock_item_getter_service import StockItemGetterService
 from stock_management_system.services.stock_movement_getter_service import StockMovementGetterService
 from stock_management_system.services.stock_movement_creation_service import StockMovementCreationService
@@ -11,6 +12,13 @@ class AllStockItemsResource(BaseAPIResourceAll):
 
     LIST_SERVICE = StockItemGetterService
     LIST_PERMISSION = VIEW_STOCK_PERMS + VIEW_GLOBAL_STOCK_PERMS
+    ADD_SERVICE = StockItemCreationService
+    ADD_PERMISSION = 'AddDevices'
+    ADD_DESCRIPTION = (
+        'Creates a Non-PAYGO device and its stock item. The item starts orphaned. '
+        'serial_number is the serial without the NPG- prefix. '
+        'product_sub_type_id, when sent, must be an existing serialized NPG product sub-type.'
+    )
 
     MODEL = StockItem
     TAG = 'Inventory'

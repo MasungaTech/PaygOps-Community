@@ -1,11 +1,44 @@
 
 
 from datetime import datetime
+from decimal import Decimal
 from pony.orm import db_session
+from payg_loan_system.contracts.services.contract_metric_service import ExpectedRepaymentTable
 from shared.helpers.client_creator import ClientCreator
 
 
 class TestContractPaymentPlanning:
+
+    def test_expected_repayment_table_zero_maximum_completes(self):
+        now = datetime(2026, 1, 1)
+        table = ExpectedRepaymentTable(Decimal('0.00'))
+        assert table.completed is True
+
+        table.add_point(now, Decimal('10.00'))
+        assert table.points == []
+        assert table.total == Decimal('0')
+
+    def test_expected_repayment_table_maximum_drops_to_zero(self):
+        now = datetime(2026, 1, 1)
+        table = ExpectedRepaymentTable(Decimal('300.00'))
+        table.add_point(now, Decimal('300.00'))
+        assert table.completed is True
+
+        table.maximum = Decimal('0.00')
+        assert table.completed is False
+
+        table.add_point(now, Decimal('10.00'))
+        assert table.total == Decimal('0.00')
+        assert table.completed is True
+
+    def test_expected_repayment_table_none_maximum_is_unlimited(self):
+        now = datetime(2026, 1, 1)
+        table = ExpectedRepaymentTable(None)
+        assert table.completed is False
+
+        table.add_point(now, Decimal('10.00'))
+        assert table.total == Decimal('10.00')
+        assert table.completed is False
 
     @db_session
     def test_contract_payment_planning(self, api_client, good_api_key):

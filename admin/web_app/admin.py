@@ -1,6 +1,7 @@
 import json
 import csv
 from uuid import uuid1
+
 from werkzeug.exceptions import NotFound
 from io import StringIO
 from admin.services.api_caller_service import APICallerService
@@ -706,8 +707,9 @@ def api_caller_csv_template(action):
     if ':' in action:
         action, subaction = action.split(':')
     resource_name, method = action.split("_")
+    option = None
     if '-' in method:
-        method, option = method.split("-")
+        method, option = method.split("-", 1)
     resource = API_STRUCTURE_NAMES.get(resource_name)
     if method not in resource.ALLOWED_API_CALLER:
         raise NotFound
@@ -734,8 +736,14 @@ def api_caller_csv_template(action):
                 if (not restricted or prop in restricted) and prop not in excluded:
                     columns.append(prop+('*' if prop in docs['requestBody']['schema'].get('required', []) else ''))
                     examples.append(example(data['example'] if not data.get('enum') else data['enum'][0], data.get('type')))
-    if docs['requestBody'] and docs['requestBody']['schema'].get('oneOf'):
-        for prop, data in docs['requestBody']['schema']['oneOf'][int(option)-1]['properties'].items():
+    # Edit endpoints with polymorphic models use anyOf; create endpoints use oneOf.
+    variants = (docs['requestBody']['schema'].get('oneOf', []) +
+                docs['requestBody']['schema'].get('anyOf', [])) if docs['requestBody'] else []
+    if variants:
+        index = int(option or 1) - 1
+        if index < 0 or index >= len(variants):
+            raise NotFound
+        for prop, data in variants[index]['properties'].items():
             if not data.get('deprecated') and not (data.get('type') == 'object' or (data.get('type') == 'array' and data.get('items', {}).get('type') == 'object')):
                 if (not restricted or prop in restricted) and prop not in excluded:
                     columns.append(prop+('*' if prop in docs['requestBody']['schema'].get('required', []) else ''))

@@ -80,13 +80,14 @@ def analyse_api_caller(task_uuid):
     schema = request_body.get('schema', {}) if request_body else {}
     possible_params = [p['name'] for p in param_data]
     param_types = {p['name']: p['schema']['type'] for p in param_data}
+    # Edit endpoints with polymorphic models use anyOf (rather than oneOf).
+    # Accept the columns from the subtype schemas for both formats.
+    alternatives = schema.get('oneOf', []) + schema.get('anyOf', [])
     joint_data = {
         **(schema.get('properties') or {}),
-        **{k: v for opt in schema.get('oneOf', []) for k,v in opt['properties'].items()
-    }}
-    possible_data = list(schema.get('properties', {}).keys()) + [
-        k for opt in schema.get('oneOf', []) for k in opt['properties'].keys()
-    ]
+        **{k: v for opt in alternatives for k, v in opt.get('properties', {}).items()}
+    }
+    possible_data = list(joint_data)
     for i, h in enumerate(headers):
         if h in possible_params:
             parameters_map[h] = i
